@@ -6,7 +6,7 @@
   "version": "0.2.0",
   "publisher": "ravshansbox",
   "engines": {
-    "vscode": "^1.144.0"
+    "vscode": "^1.146.0"
   },
   "categories": [
     "AI",
