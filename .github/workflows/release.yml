@@ -20,13 +20,13 @@ jobs:
       version: ${{ steps.version.outputs.version }}
     steps:
       - name: Check out repository
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 26
           package-manager-cache: false
@@ -34,11 +34,11 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Compile
-        run: npm run compile
+      - name: Test extension
+        run: npm test
 
       - name: Create release
-        run: npx --yes semantic-release@25.0.9
+        run: npx --yes semantic-release@26.0.2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -57,13 +57,13 @@ jobs:
       id-token: write
     steps:
       - name: Check out release tag
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: v${{ needs.release.outputs.version }}
           persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 26
           package-manager-cache: false
@@ -83,10 +83,15 @@ jobs:
           VERSION: ${{ needs.release.outputs.version }}
 
       - name: Publish pi extension to npm
-        run: cp README.md LICENSE extensions/ && cd extensions && npm publish
+        run: |
+          cp README.md LICENSE extensions/
+          cd extensions
+          npm publish
 
       - name: Publish to VS Code Marketplace
-        run: npx vsce publish "$VERSION" --pat "$VSCE_TOKEN" --skip-duplicate --no-git-tag-version
+        run: >-
+          npx vsce publish "$VERSION" --pat "$VSCE_TOKEN"
+          --skip-duplicate --no-git-tag-version
         env:
           VERSION: ${{ needs.release.outputs.version }}
           VSCE_TOKEN: ${{ secrets.VSCE_TOKEN }}
