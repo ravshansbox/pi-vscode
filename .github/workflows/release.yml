@@ -97,7 +97,7 @@ jobs:
       - name: Publish to VS Code Marketplace
         run: >-
           pnpm exec vsce publish "$VERSION" --pat "$VSCE_TOKEN"
-          --skip-duplicate --no-git-tag-version
+          --skip-duplicate --no-git-tag-version --no-dependencies
         env:
           VERSION: ${{ needs.release.outputs.version }}
           VSCE_TOKEN: ${{ secrets.VSCE_TOKEN }}
