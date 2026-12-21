@@ -86,12 +86,12 @@ The VS Code extension serves MCP at `http://127.0.0.1:$PI_COMPANION_PORT/mcp`. S
 ## Development
 
 ```bash
-npm install
-npm run compile
-npm test
+pnpm install
+pnpm run compile
+pnpm test
 
 # Package as .vsix
-npm run package
+pnpm run package
 ```
 
 Press F5 to run in Extension Development Host.

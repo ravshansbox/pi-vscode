@@ -25,6 +25,9 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Install pnpm
+        uses: pnpm/action-setup@v6.1.1
+
       - name: Set up Node.js
         uses: actions/setup-node@v7.2.0
         with:
@@ -32,10 +35,10 @@ jobs:
           package-manager-cache: false
 
       - name: Install dependencies
-        run: npm ci
+        run: pnpm install --frozen-lockfile
 
       - name: Test extension
-        run: npm test
+        run: pnpm test
 
       - name: Create release
         run: npx --yes semantic-release@26.0.2
@@ -62,6 +65,9 @@ jobs:
           ref: v${{ needs.release.outputs.version }}
           persist-credentials: false
 
+      - name: Install pnpm
+        uses: pnpm/action-setup@v6.1.1
+
       - name: Set up Node.js
         uses: actions/setup-node@v7.2.0
         with:
@@ -69,7 +75,7 @@ jobs:
           package-manager-cache: false
 
       - name: Install dependencies
-        run: npm ci
+        run: pnpm install --frozen-lockfile
 
       - name: Set package version
         run: npm version "$VERSION" --no-git-tag-version
@@ -90,7 +96,7 @@ jobs:
 
       - name: Publish to VS Code Marketplace
         run: >-
-          npx vsce publish "$VERSION" --pat "$VSCE_TOKEN"
+          pnpm exec vsce publish "$VERSION" --pat "$VSCE_TOKEN"
           --skip-duplicate --no-git-tag-version
         env:
           VERSION: ${{ needs.release.outputs.version }}

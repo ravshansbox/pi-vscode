@@ -3,6 +3,7 @@
   "version": "0.0.0",
   "description": "VS Code editor context extension for pi",
   "type": "module",
+  "packageManager": "pnpm@12.30.1",
   "license": "MIT",
   "repository": {
     "type": "git",
