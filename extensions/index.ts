@@ -18,9 +18,7 @@ const WIDGET_DEBOUNCE_MS = 50;
 const RECONNECT_DELAY_MS = 2000;
 const PORT_VALIDATE_TIMEOUT_MS = 750;
 const MAX_INJECTED_LINES = 100;
-/** Character budget for one injected file/selection snippet: a line-count cap
- * alone does not bound the size, since wide-line files (JSONL logs, minified
- * bundles) can put megabytes into 100 lines. */
+/** Character budget for one injected file/selection snippet. */
 export const MAX_INJECTED_CHARS = 50_000;
 
 interface IdeContext {
@@ -257,6 +255,8 @@ function scheduleReconnect(): void {
 }
 
 function truncateToBudget(text: string): string {
+  // A line-count cap alone does not bound the size: wide-line files (JSONL
+  // logs, minified bundles) can put megabytes into MAX_INJECTED_LINES lines.
   if (text.length <= MAX_INJECTED_CHARS) return text;
   let end = MAX_INJECTED_CHARS;
   // Never cut a surrogate pair in half: strict JSON providers reject lone halves.
