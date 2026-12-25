@@ -20,6 +20,8 @@ const PORT_VALIDATE_TIMEOUT_MS = 750;
 const MAX_INJECTED_LINES = 100;
 /** Character budget for one injected file/selection snippet. */
 export const MAX_INJECTED_CHARS = 50_000;
+/** Per-file content/selection preview budget for the `get_ide_context` tool result. */
+export const MAX_TOOL_FILE_PREVIEW_CHARS = 5_000;
 
 interface IdeContext {
   workspaceState: {
@@ -254,11 +256,12 @@ function scheduleReconnect(): void {
   }, RECONNECT_DELAY_MS);
 }
 
-function truncateToBudget(text: string): string {
+/** Returns `text` cut to `budget` characters, with a marker appended when it was cut. */
+function truncateToBudget(text: string, budget: number = MAX_INJECTED_CHARS): string {
   // A line-count cap alone does not bound the size: wide-line files (JSONL
   // logs, minified bundles) can put megabytes into MAX_INJECTED_LINES lines.
-  if (text.length <= MAX_INJECTED_CHARS) return text;
-  let end = MAX_INJECTED_CHARS;
+  if (text.length <= budget) return text;
+  let end = budget;
   // Never cut a surrogate pair in half: strict JSON providers reject lone halves.
   if (text.charCodeAt(end) >= 0xdc00 && text.charCodeAt(end) <= 0xdfff) end -= 1;
   return `${text.slice(0, end)}\n… [truncated: showing ${end.toLocaleString("en-US")} of ${text.length.toLocaleString("en-US")} chars]`;
@@ -332,8 +335,19 @@ export default function (pi: ExtensionAPI) {
           details: {},
         };
       }
+      // Two caps: each file gets a small preview so the budget spreads across
+      // open files, then the whole JSON gets the hard budget as a backstop.
+      const openFiles = currentContext.workspaceState.openFiles.map((file) => ({
+        ...file,
+        content: file.content ? truncateToBudget(file.content, MAX_TOOL_FILE_PREVIEW_CHARS) : file.content,
+        selectedText: file.selectedText ? truncateToBudget(file.selectedText, MAX_TOOL_FILE_PREVIEW_CHARS) : file.selectedText,
+      }));
+      const previewContext = {
+        ...currentContext,
+        workspaceState: { ...currentContext.workspaceState, openFiles },
+      };
       return {
-        content: [{ type: "text", text: JSON.stringify(currentContext, null, 2) }],
+        content: [{ type: "text", text: truncateToBudget(JSON.stringify(previewContext, null, 2)) }],
         details: {},
       };
     },
@@ -355,12 +369,12 @@ export default function (pi: ExtensionAPI) {
       return {
         content: [{
           type: "text",
-          text: JSON.stringify({
+          text: truncateToBudget(JSON.stringify({
             path: activeFile.path,
             cursor: activeFile.cursor,
             selection: activeFile.selectedText,
             content: activeFile.content,
-          }, null, 2),
+          }, null, 2)),
         }],
         details: {},
       };

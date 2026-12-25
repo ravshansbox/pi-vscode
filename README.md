@@ -69,8 +69,8 @@ The widget shows above the editor. Status lines such as `vscode: disconnected` o
 
 | Tool | Description |
 |------|-------------|
-| `get_ide_context` | Full IDE context |
-| `get_current_file` | Current file with selection |
+| `get_ide_context` | Open files with cursor and selection; content included as capped previews |
+| `get_current_file` | Current file with selection; content capped at 50,000 characters |
 | `list_open_files` | List all open files |
 
 ## MCP Server (for other agents)
