@@ -18,6 +18,10 @@ const WIDGET_DEBOUNCE_MS = 50;
 const RECONNECT_DELAY_MS = 2000;
 const PORT_VALIDATE_TIMEOUT_MS = 750;
 const MAX_INJECTED_LINES = 100;
+/** Character budget for one injected file/selection snippet. */
+export const MAX_INJECTED_CHARS = 50_000;
+/** Per-file content/selection preview budget for the `get_ide_context` tool result. */
+export const MAX_TOOL_FILE_PREVIEW_CHARS = 5_000;
 
 interface IdeContext {
   workspaceState: {
@@ -252,6 +256,17 @@ function scheduleReconnect(): void {
   }, RECONNECT_DELAY_MS);
 }
 
+/** Returns `text` cut to `budget` characters, with a marker appended when it was cut. */
+function truncateToBudget(text: string, budget: number = MAX_INJECTED_CHARS): string {
+  // A line-count cap alone does not bound the size: wide-line files (JSONL
+  // logs, minified bundles) can put megabytes into MAX_INJECTED_LINES lines.
+  if (text.length <= budget) return text;
+  let end = budget;
+  // Never cut a surrogate pair in half: strict JSON providers reject lone halves.
+  if (text.charCodeAt(end) >= 0xdc00 && text.charCodeAt(end) <= 0xdfff) end -= 1;
+  return `${text.slice(0, end)}\n… [truncated: showing ${end.toLocaleString("en-US")} of ${text.length.toLocaleString("en-US")} chars]`;
+}
+
 export default function (pi: ExtensionAPI) {
   pi.on("before_agent_start", async () => {
     if (!currentContext) return;
@@ -262,12 +277,15 @@ export default function (pi: ExtensionAPI) {
     let contextText = "";
 
     if (activeFile.selectedText) {
-      contextText = `Current selection in ${activeFile.path}:\n\`\`\`\n${activeFile.selectedText}\n\`\`\``;
+      contextText = `Current selection in ${activeFile.path}:\n\`\`\`\n${truncateToBudget(activeFile.selectedText)}\n\`\`\``;
     } else if (activeFile.content) {
       const lines = activeFile.content.split("\n");
-      contextText = lines.length <= MAX_INJECTED_LINES
-        ? `Current file ${activeFile.path}:\n\`\`\`\n${activeFile.content}\n\`\`\``
-        : `Current file ${activeFile.path} (first ${MAX_INJECTED_LINES} lines):\n\`\`\`\n${lines.slice(0, MAX_INJECTED_LINES).join("\n")}\n\`\`\``;
+      const withinLineCap = lines.length <= MAX_INJECTED_LINES;
+      const snippet = withinLineCap ? activeFile.content : lines.slice(0, MAX_INJECTED_LINES).join("\n");
+      const header = withinLineCap
+        ? `Current file ${activeFile.path}`
+        : `Current file ${activeFile.path} (first ${MAX_INJECTED_LINES} lines)`;
+      contextText = `${header}:\n\`\`\`\n${truncateToBudget(snippet)}\n\`\`\``;
     }
 
     if (!contextText) return;
@@ -317,8 +335,20 @@ export default function (pi: ExtensionAPI) {
           details: {},
         };
       }
+      // Two caps: each file's content and selection get a MAX_TOOL_FILE_PREVIEW_CHARS
+      // preview so no single file fills the MAX_INJECTED_CHARS budget by itself; the
+      // same cap on the serialized JSON bounds the total for any number of open files.
+      const previewedOpenFiles = currentContext.workspaceState.openFiles.map((file) => ({
+        ...file,
+        content: file.content ? truncateToBudget(file.content, MAX_TOOL_FILE_PREVIEW_CHARS) : file.content,
+        selectedText: file.selectedText ? truncateToBudget(file.selectedText, MAX_TOOL_FILE_PREVIEW_CHARS) : file.selectedText,
+      }));
+      const previewContext = {
+        ...currentContext,
+        workspaceState: { ...currentContext.workspaceState, openFiles: previewedOpenFiles },
+      };
       return {
-        content: [{ type: "text", text: JSON.stringify(currentContext, null, 2) }],
+        content: [{ type: "text", text: truncateToBudget(JSON.stringify(previewContext, null, 2)) }],
         details: {},
       };
     },
@@ -340,12 +370,12 @@ export default function (pi: ExtensionAPI) {
       return {
         content: [{
           type: "text",
-          text: JSON.stringify({
+          text: truncateToBudget(JSON.stringify({
             path: activeFile.path,
             cursor: activeFile.cursor,
             selection: activeFile.selectedText,
             content: activeFile.content,
-          }, null, 2),
+          }, null, 2)),
         }],
         details: {},
       };

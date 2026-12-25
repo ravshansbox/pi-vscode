@@ -6,7 +6,7 @@ A VS Code extension that provides real-time IDE context (files, selection) to pi
 
 - **Real-time context**: Monitors open files, cursor position, and selection
 - **Instant updates**: Pushes context changes via SSE
-- **Seamless integration**: Injects the current selection, or the active file (first 100 lines) if nothing is selected, into the LLM context
+- **Seamless integration**: Injects the current selection, or the active file (first 100 lines) if nothing is selected, into the LLM context; the injected snippet is capped at 50,000 characters and carries an explicit truncation marker, so wide-line files cannot overflow the model context window
 - **Widget display**: Shows current file/selection in pi UI
 
 ## Architecture
@@ -69,8 +69,8 @@ The widget shows above the editor. Status lines such as `vscode: disconnected` o
 
 | Tool | Description |
 |------|-------------|
-| `get_ide_context` | Full IDE context |
-| `get_current_file` | Current file with selection |
+| `get_ide_context` | Open files with cursor and selection; content included as capped previews |
+| `get_current_file` | Current file with selection; content capped at 50,000 characters |
 | `list_open_files` | List all open files |
 
 ## MCP Server (for other agents)

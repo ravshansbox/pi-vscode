@@ -12,6 +12,8 @@ const connectionDir = path.join(tmp, "pi-companion");
 
 const handlers = {};
 const tools = {};
+let maxInjectedChars;
+let maxToolFilePreviewChars;
 const widgets = [];
 const rawWidgets = [];
 const notifications = [];
@@ -91,7 +93,11 @@ const lastWidget = () => widgets[widgets.length - 1];
 
 before(async () => {
   process.env.TERM_PROGRAM = "";
+  // Import inside before(): the extension reads os.tmpdir() at module load,
+  // and TMPDIR is only set above at test-file run time.
   const mod = await import("../extensions/index.ts");
+  maxInjectedChars = mod.MAX_INJECTED_CHARS;
+  maxToolFilePreviewChars = mod.MAX_TOOL_FILE_PREVIEW_CHARS;
   mod.default({
     on: (name, fn) => { handlers[name] = fn; },
     registerTool: (tool) => { tools[tool.name] = tool; },
@@ -331,4 +337,93 @@ test("does not connect after shutdown during start", async () => {
     await server.stop();
     fs.rmSync(connectionDir, { recursive: true, force: true });
   }
+});
+
+async function injectionFor(file) {
+  const server = await startServer((res) => {
+    res.write(`data: ${JSON.stringify(contextFor(file))}\n\n`);
+  });
+  try {
+    await handlers.session_start({}, ctx);
+    await waitFor(() => lastWidget()?.includes("a.ts"));
+    return await handlers.before_agent_start();
+  } finally {
+    await handlers.session_shutdown();
+    await server.stop();
+  }
+}
+
+test("injects the full file when it fits the budget", async () => {
+  const result = await injectionFor({ path: "/ws/a.ts", content: "line1\nline2" });
+  assert.equal(result.message.content, "Current file /ws/a.ts:\n```\nline1\nline2\n```");
+});
+
+test("caps the injected file snippet to the character budget", async () => {
+  const content = Array.from({ length: 120 }, () => "x".repeat(20_000)).join("\n");
+  const result = await injectionFor({ path: "/ws/a.ts", content });
+  const injected = result.message.content;
+  assert.ok(injected.startsWith("Current file /ws/a.ts (first 100 lines):"));
+  assert.ok(injected.includes(`… [truncated: showing ${maxInjectedChars.toLocaleString("en-US")} of 2,000,099 chars]`));
+  assert.ok(injected.length < maxInjectedChars + 1_000);
+});
+
+test("caps a large selection to the character budget", async () => {
+  const result = await injectionFor({ path: "/ws/a.ts", selectedText: "y".repeat(200_000) });
+  const injected = result.message.content;
+  assert.ok(injected.startsWith("Current selection in /ws/a.ts:"));
+  assert.ok(injected.includes(`… [truncated: showing ${maxInjectedChars.toLocaleString("en-US")} of 200,000 chars]`));
+  assert.ok(injected.length < maxInjectedChars + 1_000);
+});
+
+test("does not cut a surrogate pair at the budget boundary", async () => {
+  // The leading "a" shifts the emoji pairs so the budget lands between the two halves.
+  const result = await injectionFor({ path: "/ws/a.ts", selectedText: "a" + "😀".repeat(30_000) });
+  const injected = result.message.content;
+  assert.ok(injected.includes(`of ${(1 + 30_000 * 2).toLocaleString("en-US")} chars]`));
+  assert.equal(Buffer.from(injected, "utf8").toString("utf8"), injected);
+});
+
+async function toolTextFor(workspaceState, toolName) {
+  const server = await startServer((res) => {
+    res.write(`data: ${JSON.stringify({ workspaceState })}\n\n`);
+  });
+  try {
+    await handlers.session_start({}, ctx);
+    await waitFor(() => lastWidget()?.includes("a.ts"));
+    const result = await tools[toolName].execute();
+    return result.content[0].text;
+  } finally {
+    await handlers.session_shutdown();
+    await server.stop();
+  }
+}
+
+test("caps each open file's content in the get_ide_context result to the preview budget", async () => {
+  const text = await toolTextFor(
+    { openFiles: [{ timestamp: 1, isActive: true, path: "/ws/a.ts", content: "x".repeat(1_000_000) }], isTrusted: true, workspacePath: "/ws" },
+    "get_ide_context",
+  );
+  assert.ok(text.includes(`showing ${maxToolFilePreviewChars.toLocaleString("en-US")} of 1,000,000 chars]`));
+  assert.ok(text.length < maxToolFilePreviewChars + 1_000);
+});
+
+test("caps the whole get_ide_context result when the previews together exceed the budget", async () => {
+  const openFiles = Array.from({ length: 15 }, (_, i) => ({
+    timestamp: i + 1,
+    isActive: i === 0,
+    path: i === 0 ? "/ws/a.ts" : `/ws/f${i}.ts`,
+    content: "y".repeat(20_000),
+  }));
+  const text = await toolTextFor({ openFiles, isTrusted: true, workspacePath: "/ws" }, "get_ide_context");
+  assert.ok(text.includes(`showing ${maxInjectedChars.toLocaleString("en-US")} of`));
+  assert.ok(text.length < maxInjectedChars + 1_000);
+});
+
+test("caps the get_current_file result to the character budget", async () => {
+  const text = await toolTextFor(
+    { openFiles: [{ timestamp: 1, isActive: true, path: "/ws/a.ts", content: "z".repeat(1_000_000) }], isTrusted: true, workspacePath: "/ws" },
+    "get_current_file",
+  );
+  assert.ok(text.includes(`showing ${maxInjectedChars.toLocaleString("en-US")} of`));
+  assert.ok(text.length < maxInjectedChars + 1_000);
 });
