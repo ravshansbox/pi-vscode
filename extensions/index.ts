@@ -335,16 +335,17 @@ export default function (pi: ExtensionAPI) {
           details: {},
         };
       }
-      // Two caps: each file gets a small preview so the budget spreads across
-      // open files, then the whole JSON gets the hard budget as a backstop.
-      const openFiles = currentContext.workspaceState.openFiles.map((file) => ({
+      // Two caps: each file's content and selection get a MAX_TOOL_FILE_PREVIEW_CHARS
+      // preview so no single file fills the MAX_INJECTED_CHARS budget by itself; the
+      // same cap on the serialized JSON bounds the total for any number of open files.
+      const previewedOpenFiles = currentContext.workspaceState.openFiles.map((file) => ({
         ...file,
         content: file.content ? truncateToBudget(file.content, MAX_TOOL_FILE_PREVIEW_CHARS) : file.content,
         selectedText: file.selectedText ? truncateToBudget(file.selectedText, MAX_TOOL_FILE_PREVIEW_CHARS) : file.selectedText,
       }));
       const previewContext = {
         ...currentContext,
-        workspaceState: { ...currentContext.workspaceState, openFiles },
+        workspaceState: { ...currentContext.workspaceState, openFiles: previewedOpenFiles },
       };
       return {
         content: [{ type: "text", text: truncateToBudget(JSON.stringify(previewContext, null, 2)) }],
