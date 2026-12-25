@@ -18,6 +18,10 @@ const WIDGET_DEBOUNCE_MS = 50;
 const RECONNECT_DELAY_MS = 2000;
 const PORT_VALIDATE_TIMEOUT_MS = 750;
 const MAX_INJECTED_LINES = 100;
+/** Character budget for one injected file/selection snippet: a line-count cap
+ * alone does not bound the size, since wide-line files (JSONL logs, minified
+ * bundles) can put megabytes into 100 lines. */
+export const MAX_INJECTED_CHARS = 50_000;
 
 interface IdeContext {
   workspaceState: {
@@ -252,6 +256,14 @@ function scheduleReconnect(): void {
   }, RECONNECT_DELAY_MS);
 }
 
+function truncateToBudget(text: string): string {
+  if (text.length <= MAX_INJECTED_CHARS) return text;
+  let end = MAX_INJECTED_CHARS;
+  // Never cut a surrogate pair in half: strict JSON providers reject lone halves.
+  if (text.charCodeAt(end) >= 0xdc00 && text.charCodeAt(end) <= 0xdfff) end -= 1;
+  return `${text.slice(0, end)}\n… [truncated: showing ${end.toLocaleString("en-US")} of ${text.length.toLocaleString("en-US")} chars]`;
+}
+
 export default function (pi: ExtensionAPI) {
   pi.on("before_agent_start", async () => {
     if (!currentContext) return;
@@ -262,12 +274,15 @@ export default function (pi: ExtensionAPI) {
     let contextText = "";
 
     if (activeFile.selectedText) {
-      contextText = `Current selection in ${activeFile.path}:\n\`\`\`\n${activeFile.selectedText}\n\`\`\``;
+      contextText = `Current selection in ${activeFile.path}:\n\`\`\`\n${truncateToBudget(activeFile.selectedText)}\n\`\`\``;
     } else if (activeFile.content) {
       const lines = activeFile.content.split("\n");
-      contextText = lines.length <= MAX_INJECTED_LINES
-        ? `Current file ${activeFile.path}:\n\`\`\`\n${activeFile.content}\n\`\`\``
-        : `Current file ${activeFile.path} (first ${MAX_INJECTED_LINES} lines):\n\`\`\`\n${lines.slice(0, MAX_INJECTED_LINES).join("\n")}\n\`\`\``;
+      const withinLineCap = lines.length <= MAX_INJECTED_LINES;
+      const snippet = withinLineCap ? activeFile.content : lines.slice(0, MAX_INJECTED_LINES).join("\n");
+      const header = withinLineCap
+        ? `Current file ${activeFile.path}`
+        : `Current file ${activeFile.path} (first ${MAX_INJECTED_LINES} lines)`;
+      contextText = `${header}:\n\`\`\`\n${truncateToBudget(snippet)}\n\`\`\``;
     }
 
     if (!contextText) return;
